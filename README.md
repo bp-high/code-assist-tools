@@ -1,7 +1,7 @@
 # code-assist-tools
 
 Four tools for making off-the-shelf AI coding agents (**Claude Code**, **opencode**)
-work better on a real codebase — the *system around the model*, not the prompt.
+work better on a real codebase.
 
 - **[Cartograph](cartograph-mcp/)** — a service-level **code knowledge graph + MCP
   server**. The *map*: who calls what, which services expose which APIs, where data
