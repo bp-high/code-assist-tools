@@ -1,0 +1,26 @@
+# scratch / working dirs (full repo clones, indexes)
+.work/
+grill-demo/
+
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# generated SCIP protobuf bindings
+cartograph-mcp/cartograph/scip_pb2.py
+
+# built graphs / learned artifacts / indexes (also ignored per-subdir)
+*.real.json
+graph.json
+*.kuzu
+*.kuzu.json
+*.scip
+rerank_weights.json
+
+# os
+.DS_Store
