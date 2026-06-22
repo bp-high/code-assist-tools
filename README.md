@@ -15,7 +15,7 @@ work better on a real codebase.
   *version awareness*: it parses the project's manifests, cross-references a deprecation
   DB built from library changelogs, and scans the code version-aware — so the agent
   knows that a loose `numpy>=1.20` will break `np.float` on upgrade, and migrates it.
-- **[Crucible](crucible/)** — a **repo→RL/SFT environment generator** (Repo2RL-style). The
+- **[Crucible](crucible/)** — a **repo→RL/SFT environment generator** . The
   *training data*: it mines a repo's commit history into verifiable tasks (parent = env
   start, message = prompt, diff = gold patch, changed tests = reward) and exposes a
   gymnasium-like `reset()/step(patch)` env — so you can train/evaluate agents on your own
