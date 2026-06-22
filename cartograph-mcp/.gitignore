@@ -1,0 +1,24 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# generated from cartograph/scip.proto via scripts/gen_scip_pb2.sh
+cartograph/scip_pb2.py
+
+# built graphs / agent wiring / indexes / learned artifacts
+graph.json
+*.kuzu
+*.kuzu.json
+index.scip
+grill-demo/
+.mcp.json
+rerank_weights.json
+grill.real.json
+ddb.real.json
+swipeable.real.json
+moo.real.json
+ddb-protector.real.json
+swipeable-tabs.real.json
+moo-gbt.real.json
+.work/

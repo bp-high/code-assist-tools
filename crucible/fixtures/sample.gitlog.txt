@@ -1,0 +1,14 @@
+@@C@@a1b1c1df0f0f0fAsha2026-02-01Add SQS AssertMessageCount assertion
+48	0	canned/sqs.go
+60	0	canned/sqs_test.go
+@@C@@b2c2d2ea1b1c1dRavi2026-02-03Fix Tile38 cleaner flush race
+12	9	canned/tile38.go
+30	2	canned/tile38_test.go
+@@C@@c3d3e3fb2c2d2eAsha2026-02-04docs: update README usage
+40	5	README.md
+@@C@@d4e4f4ac3d3e3fMeera2026-02-06Refactor Runner.Run loop (no behaviour change)
+18	20	runner.go
+@@C@@e5f5a5bd4e4f4aRavi2026-02-08Add Consul stub support with tests
+70	0	canned/consul.go
+85	0	canned/consul_test.go
+3	0	types.go

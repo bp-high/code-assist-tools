@@ -1,0 +1,2 @@
+[console_scripts]
+palate = palate.cli:main

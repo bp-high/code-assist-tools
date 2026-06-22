@@ -1,0 +1,33 @@
+[project]
+name = "cartograph-mcp"
+version = "0.0.1"
+description = "Service-level code knowledge graph + MCP server for coding agents"
+requires-python = ">=3.10"
+dependencies = [
+  # Graph store (source of truth). InMemory fallback needs none of these.
+  "kuzu>=0.7",
+  # MCP server transport
+  "mcp>=1.2",
+  # Tool I/O validation in the server layer
+  "pydantic>=2.6",
+  # SCIP index parsing (generated from scip.proto)
+  "protobuf>=4.25",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "grpcio-tools>=1.60"]
+
+[project.scripts]
+cartograph = "cartograph.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["cartograph"]
+
+# Reads SCIP indexes you generate per service, e.g.:
+#   scip-go            # github.com/sourcegraph/scip-go
+#   scip-java / scip-typescript / scip-python (pyright)
+# then: cartograph index --scip index.scip --repo grill

@@ -1,0 +1,10 @@
+{
+  "_comment": "Claude Code: save as .mcp.json in the repo the agent edits. Build a graph first (`cartograph build` or `cartograph index`), then point CARTOGRAPH_GRAPH at it. A .json graph needs no Kuzu; switch to graph.kuzu once `pip install kuzu` is done.",
+  "mcpServers": {
+    "cartograph": {
+      "type": "stdio",
+      "command": "cartograph",
+      "args": ["serve", "--graph", "./graph.json"]
+    }
+  }
+}

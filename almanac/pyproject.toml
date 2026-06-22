@@ -1,0 +1,23 @@
+[project]
+name = "almanac"
+version = "0.1.0"
+description = "Dependency deprecation & breaking-change tracker that keeps coding agents upgrading safely"
+requires-python = ">=3.10"
+# Standalone, pure-stdlib. Changelog ingest uses urllib; auto-fix uses the `claude` CLI.
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+almanac = "almanac.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["almanac"]
+
+[tool.setuptools.package-data]
+almanac = ["../data/deprecations.json"]

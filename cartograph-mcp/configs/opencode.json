@@ -1,0 +1,11 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "_comment": "opencode: merge this mcp block into opencode.json (project or ~/.config/opencode). Build a graph first; point CARTOGRAPH_GRAPH at the .json (no Kuzu needed) or a graph.kuzu.",
+  "mcp": {
+    "cartograph": {
+      "type": "local",
+      "command": ["cartograph", "serve", "--graph", "./graph.json"],
+      "enabled": true
+    }
+  }
+}

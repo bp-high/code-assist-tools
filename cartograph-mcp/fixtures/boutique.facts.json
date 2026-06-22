@@ -1,0 +1,54 @@
+{
+  "repo": "synthetic/online-boutique",
+  "commit": "HEAD",
+  "_note": "Tiny synthetic mesh to exercise the cross-service contract edges and trace-fused runtime edges. Stand-in for Swiggy's internal mesh; replace with proto/OpenAPI + OTel traces from a real microservices benchmark.",
+  "nodes": [
+    {"id": "svc:frontend", "kind": "Service", "name": "frontend", "attrs": {"language": "go"}},
+    {"id": "svc:checkout", "kind": "Service", "name": "checkout", "attrs": {"language": "go"}},
+    {"id": "svc:payment", "kind": "Service", "name": "payment", "attrs": {"language": "python"}},
+    {"id": "svc:cart", "kind": "Service", "name": "cart", "attrs": {"language": "java"}},
+    {"id": "svc:shipping", "kind": "Service", "name": "shipping", "attrs": {"language": "go"}},
+
+    {"id": "ep:PlaceOrder", "kind": "Endpoint", "name": "CheckoutService/PlaceOrder", "attrs": {"kind": "rpc"}},
+    {"id": "ep:Charge", "kind": "Endpoint", "name": "PaymentService/Charge", "attrs": {"kind": "rpc"}},
+    {"id": "ep:GetCart", "kind": "Endpoint", "name": "CartService/GetCart", "attrs": {"kind": "rpc"}},
+
+    {"id": "msg:PlaceOrderRequest", "kind": "Message", "name": "PlaceOrderRequest"},
+    {"id": "msg:ChargeRequest", "kind": "Message", "name": "ChargeRequest"},
+    {"id": "msg:Cart", "kind": "Message", "name": "Cart"},
+
+    {"id": "ds:carts-redis", "kind": "DataStore", "name": "carts-redis", "attrs": {"engine": "redis"}},
+    {"id": "topic:orders", "kind": "Topic", "name": "orders", "attrs": {"engine": "kafka"}}
+  ],
+  "edges": [
+    {"src": "svc:checkout", "dst": "ep:PlaceOrder", "kind": "EXPOSES"},
+    {"src": "svc:payment", "dst": "ep:Charge", "kind": "EXPOSES"},
+    {"src": "svc:cart", "dst": "ep:GetCart", "kind": "EXPOSES"},
+
+    {"src": "ep:PlaceOrder", "dst": "msg:PlaceOrderRequest", "kind": "ACCEPTS"},
+    {"src": "ep:Charge", "dst": "msg:ChargeRequest", "kind": "ACCEPTS"},
+    {"src": "ep:GetCart", "dst": "msg:Cart", "kind": "RETURNS"},
+
+    {"src": "svc:frontend", "dst": "ep:PlaceOrder", "kind": "CONSUMES"},
+    {"src": "svc:frontend", "dst": "ep:GetCart", "kind": "CONSUMES"},
+    {"src": "svc:checkout", "dst": "ep:Charge", "kind": "CONSUMES"},
+    {"src": "svc:checkout", "dst": "ep:GetCart", "kind": "CONSUMES"},
+
+    {"src": "svc:cart", "dst": "ds:carts-redis", "kind": "WRITES"},
+    {"src": "svc:cart", "dst": "ds:carts-redis", "kind": "READS"},
+    {"src": "svc:checkout", "dst": "ds:carts-redis", "kind": "READS"},
+
+    {"src": "svc:checkout", "dst": "topic:orders", "kind": "PRODUCES"},
+    {"src": "svc:shipping", "dst": "topic:orders", "kind": "SUBSCRIBES"},
+
+    {"src": "svc:frontend", "dst": "svc:checkout", "kind": "DEPENDS_ON", "attrs": {"derived": true}},
+    {"src": "svc:frontend", "dst": "svc:cart", "kind": "DEPENDS_ON", "attrs": {"derived": true}},
+    {"src": "svc:checkout", "dst": "svc:payment", "kind": "DEPENDS_ON", "attrs": {"derived": true}},
+    {"src": "svc:checkout", "dst": "svc:cart", "kind": "DEPENDS_ON", "attrs": {"derived": true}},
+
+    {"src": "svc:frontend", "dst": "svc:checkout", "kind": "OBSERVED_DEPENDS_ON", "attrs": {"call_count": 12000, "p95_ms": 180.0, "error_rate": 0.4, "window": "1h"}},
+    {"src": "svc:checkout", "dst": "svc:payment", "kind": "OBSERVED_DEPENDS_ON", "attrs": {"call_count": 9000, "p95_ms": 240.0, "error_rate": 1.2, "window": "1h"}},
+    {"src": "svc:checkout", "dst": "svc:cart", "kind": "OBSERVED_DEPENDS_ON", "attrs": {"call_count": 15000, "p95_ms": 35.0, "error_rate": 0.1, "window": "1h"}},
+    {"src": "svc:frontend", "dst": "svc:cart", "kind": "OBSERVED_DEPENDS_ON", "attrs": {"call_count": 8000, "p95_ms": 30.0, "error_rate": 0.1, "window": "1h"}}
+  ]
+}

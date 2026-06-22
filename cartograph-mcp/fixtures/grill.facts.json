@@ -1,0 +1,85 @@
+{
+  "repo": "github.com/Swiggy/grill",
+  "commit": "HEAD",
+  "_note": "Hand-derived from grill's README for the skeleton. Replace with real scip-go output: `scip-go --output index.scip` then load_scip_index().",
+  "nodes": [
+    {"id": "repo:grill", "kind": "Repo", "name": "grill"},
+    {"id": "pkg:grill", "kind": "Package", "name": "grill"},
+
+    {"id": "file:grill/types.go", "kind": "File", "name": "types.go", "attrs": {"path": "types.go", "language": "go"}},
+    {"id": "file:grill/runner.go", "kind": "File", "name": "runner.go", "attrs": {"path": "runner.go", "language": "go"}},
+    {"id": "file:grill/canned/redis.go", "kind": "File", "name": "redis.go", "attrs": {"path": "canned/redis.go", "language": "go"}},
+    {"id": "file:grill/canned/dynamodb.go", "kind": "File", "name": "dynamodb.go", "attrs": {"path": "canned/dynamodb.go", "language": "go"}},
+    {"id": "file:grill/canned/kafka.go", "kind": "File", "name": "kafka.go", "attrs": {"path": "canned/kafka.go", "language": "go"}},
+    {"id": "file:grill/canned/tile38.go", "kind": "File", "name": "tile38.go", "attrs": {"path": "canned/tile38.go", "language": "go"}},
+    {"id": "file:grill/canned/sqs.go", "kind": "File", "name": "sqs.go", "attrs": {"path": "canned/sqs.go", "language": "go"}},
+
+    {"id": "sym:grill/Stub", "kind": "Symbol", "name": "Stub", "attrs": {"kind": "interface", "path": "types.go", "line": 10, "signature": "type Stub interface { Stub() error }"}},
+    {"id": "sym:grill/Assertion", "kind": "Symbol", "name": "Assertion", "attrs": {"kind": "interface", "path": "types.go", "line": 14, "signature": "type Assertion interface { Assert() error }"}},
+    {"id": "sym:grill/Cleaner", "kind": "Symbol", "name": "Cleaner", "attrs": {"kind": "interface", "path": "types.go", "line": 18, "signature": "type Cleaner interface { Clean() error }"}},
+    {"id": "sym:grill/TestCase", "kind": "Symbol", "name": "TestCase", "attrs": {"kind": "struct", "path": "types.go", "line": 24, "signature": "type TestCase struct { Name string; Stubs []Stub; Action func() interface{}; Assertions []Assertion; Cleaners []Cleaner }"}},
+
+    {"id": "sym:grill/Runner", "kind": "Symbol", "name": "Runner", "attrs": {"kind": "struct", "path": "runner.go", "line": 12}},
+    {"id": "sym:grill/Run", "kind": "Symbol", "name": "Run", "attrs": {"kind": "method", "path": "runner.go", "line": 20, "signature": "func (r *Runner) Run(tc TestCase) error", "body": "func (r *Runner) Run(tc TestCase) error {\n  for _, s := range tc.Stubs { if err := s.Stub(); err != nil { return err } }\n  tc.Action()\n  for _, a := range tc.Assertions { if err := a.Assert(); err != nil { return err } }\n  for _, c := range tc.Cleaners { if err := c.Clean(); err != nil { return err } }\n  return nil\n}"}},
+
+    {"id": "sym:grill/Set", "kind": "Symbol", "name": "Set", "attrs": {"kind": "func", "path": "canned/redis.go", "line": 8, "signature": "func Set(key, val string) Stub"}},
+    {"id": "sym:grill/AssertValue", "kind": "Symbol", "name": "AssertValue", "attrs": {"kind": "func", "path": "canned/redis.go", "line": 18, "signature": "func AssertValue(key, want string) Assertion"}},
+    {"id": "sym:grill/FlushDB", "kind": "Symbol", "name": "FlushDB", "attrs": {"kind": "func", "path": "canned/redis.go", "line": 28, "signature": "func FlushDB() Cleaner", "body": "func FlushDB() Cleaner {\n  return cleanerFunc(func() error { return redisClient.FlushDB(ctx).Err() })\n}"}},
+
+    {"id": "sym:grill/CreateTable", "kind": "Symbol", "name": "CreateTable", "attrs": {"kind": "func", "path": "canned/dynamodb.go", "line": 9, "signature": "func CreateTable(spec TableSpec) Stub"}},
+    {"id": "sym:grill/PutItem", "kind": "Symbol", "name": "PutItem", "attrs": {"kind": "func", "path": "canned/dynamodb.go", "line": 20, "signature": "func PutItem(table string, item Item) Stub"}},
+    {"id": "sym:grill/AssertItem", "kind": "Symbol", "name": "AssertItem", "attrs": {"kind": "func", "path": "canned/dynamodb.go", "line": 31, "signature": "func AssertItem(table string, want Item) Assertion"}},
+
+    {"id": "sym:grill/CreateTopics", "kind": "Symbol", "name": "CreateTopics", "attrs": {"kind": "func", "path": "canned/kafka.go", "line": 9, "signature": "func CreateTopics(topics ...string) Stub"}},
+    {"id": "sym:grill/AssertMessageCount", "kind": "Symbol", "name": "AssertMessageCount", "attrs": {"kind": "func", "path": "canned/kafka.go", "line": 19, "signature": "func AssertMessageCount(topic string, n int) Assertion"}},
+
+    {"id": "sym:grill/SetObject", "kind": "Symbol", "name": "SetObject", "attrs": {"kind": "func", "path": "canned/tile38.go", "line": 8, "signature": "func SetObject(key, id string, geo Geo) Stub"}},
+    {"id": "sym:grill/AssertObject", "kind": "Symbol", "name": "AssertObject", "attrs": {"kind": "func", "path": "canned/tile38.go", "line": 18, "signature": "func AssertObject(key, id string, want Geo) Assertion"}},
+
+    {"id": "ds:DynamoDB", "kind": "DataStore", "name": "DynamoDB", "attrs": {"engine": "dynamodb"}},
+    {"id": "ds:Redis", "kind": "DataStore", "name": "Redis", "attrs": {"engine": "redis"}},
+    {"id": "ds:Tile38", "kind": "DataStore", "name": "Tile38", "attrs": {"engine": "tile38"}},
+    {"id": "topic:Kafka", "kind": "Topic", "name": "Kafka", "attrs": {"engine": "kafka"}},
+    {"id": "topic:SQS", "kind": "Topic", "name": "SQS", "attrs": {"engine": "sqs"}}
+  ],
+  "edges": [
+    {"src": "file:grill/types.go", "dst": "sym:grill/Stub", "kind": "DEFINES"},
+    {"src": "file:grill/types.go", "dst": "sym:grill/Assertion", "kind": "DEFINES"},
+    {"src": "file:grill/types.go", "dst": "sym:grill/Cleaner", "kind": "DEFINES"},
+    {"src": "file:grill/types.go", "dst": "sym:grill/TestCase", "kind": "DEFINES"},
+    {"src": "file:grill/runner.go", "dst": "sym:grill/Runner", "kind": "DEFINES"},
+    {"src": "file:grill/runner.go", "dst": "sym:grill/Run", "kind": "DEFINES"},
+    {"src": "file:grill/canned/redis.go", "dst": "sym:grill/Set", "kind": "DEFINES"},
+    {"src": "file:grill/canned/redis.go", "dst": "sym:grill/AssertValue", "kind": "DEFINES"},
+    {"src": "file:grill/canned/redis.go", "dst": "sym:grill/FlushDB", "kind": "DEFINES"},
+    {"src": "file:grill/canned/dynamodb.go", "dst": "sym:grill/CreateTable", "kind": "DEFINES"},
+    {"src": "file:grill/canned/dynamodb.go", "dst": "sym:grill/PutItem", "kind": "DEFINES"},
+    {"src": "file:grill/canned/dynamodb.go", "dst": "sym:grill/AssertItem", "kind": "DEFINES"},
+    {"src": "file:grill/canned/kafka.go", "dst": "sym:grill/CreateTopics", "kind": "DEFINES"},
+    {"src": "file:grill/canned/kafka.go", "dst": "sym:grill/AssertMessageCount", "kind": "DEFINES"},
+    {"src": "file:grill/canned/tile38.go", "dst": "sym:grill/SetObject", "kind": "DEFINES"},
+    {"src": "file:grill/canned/tile38.go", "dst": "sym:grill/AssertObject", "kind": "DEFINES"},
+
+    {"src": "sym:grill/Run", "dst": "sym:grill/Stub", "kind": "CALLS", "attrs": {"line": 22}},
+    {"src": "sym:grill/Run", "dst": "sym:grill/Assertion", "kind": "CALLS", "attrs": {"line": 24}},
+    {"src": "sym:grill/Run", "dst": "sym:grill/Cleaner", "kind": "CALLS", "attrs": {"line": 26}},
+
+    {"src": "sym:grill/Set", "dst": "sym:grill/Stub", "kind": "IMPLEMENTS"},
+    {"src": "sym:grill/AssertValue", "dst": "sym:grill/Assertion", "kind": "IMPLEMENTS"},
+    {"src": "sym:grill/FlushDB", "dst": "sym:grill/Cleaner", "kind": "IMPLEMENTS"},
+    {"src": "sym:grill/AssertItem", "dst": "sym:grill/Assertion", "kind": "IMPLEMENTS"},
+    {"src": "sym:grill/SetObject", "dst": "sym:grill/Stub", "kind": "IMPLEMENTS"},
+    {"src": "sym:grill/AssertObject", "dst": "sym:grill/Assertion", "kind": "IMPLEMENTS"},
+
+    {"src": "sym:grill/Set", "dst": "ds:Redis", "kind": "WRITES"},
+    {"src": "sym:grill/FlushDB", "dst": "ds:Redis", "kind": "WRITES"},
+    {"src": "sym:grill/AssertValue", "dst": "ds:Redis", "kind": "READS"},
+    {"src": "sym:grill/CreateTable", "dst": "ds:DynamoDB", "kind": "WRITES"},
+    {"src": "sym:grill/PutItem", "dst": "ds:DynamoDB", "kind": "WRITES"},
+    {"src": "sym:grill/AssertItem", "dst": "ds:DynamoDB", "kind": "READS"},
+    {"src": "sym:grill/SetObject", "dst": "ds:Tile38", "kind": "WRITES"},
+    {"src": "sym:grill/AssertObject", "dst": "ds:Tile38", "kind": "READS"},
+    {"src": "sym:grill/CreateTopics", "dst": "topic:Kafka", "kind": "PRODUCES"},
+    {"src": "sym:grill/AssertMessageCount", "dst": "topic:Kafka", "kind": "SUBSCRIBES"}
+  ]
+}

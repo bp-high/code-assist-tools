@@ -1,0 +1,21 @@
+[project]
+name = "palate"
+version = "0.1.0"
+description = "Per-codebase agent-config optimizer: mine a codebase's conventions and tune the agent's playbook (GEPA-style)"
+requires-python = ">=3.10"
+# Standalone and pure-stdlib: no runtime dependencies. The live seam shells out to
+# the `claude` CLI if present. Cartograph is an optional graph source, not a dep.
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+palate = "palate.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["palate"]
