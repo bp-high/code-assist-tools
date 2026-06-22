@@ -137,5 +137,4 @@ code-assist-tools/
 ```
 
 ## Docs
-- [cartograph-mcp/README.md](cartograph-mcp/README.md) · [docs/ARCHITECTURE.md](cartograph-mcp/docs/ARCHITECTURE.md) · [docs/RESEARCH.md](cartograph-mcp/docs/RESEARCH.md)
-- [palate/README.md](palate/README.md) · [almanac/README.md](almanac/README.md) · [crucible/README.md](crucible/README.md) · [playbooks/README.md](playbooks/README.md)
+- [cartograph-mcp/README.md](cartograph-mcp/README.md) · [palate/README.md](palate/README.md) · [almanac/README.md](almanac/README.md) · [crucible/README.md](crucible/README.md) · [playbooks/README.md](playbooks/README.md)
