@@ -24,6 +24,7 @@ from mcp.server.fastmcp import FastMCP
 
 from .context import build_contract_pack, build_smart_pack
 from .graphstore import SERVICE_DEP_KINDS, open_graph
+from .judgments import PackTiering, RelevanceJudge, load_jev
 from .models import EdgeKind, NodeKind
 from .ranking import HybridRetriever, RerankWeights
 from .retrieval import build_context_pack, compute_blast_radius
@@ -37,6 +38,13 @@ MAX_RESULTS = int(os.environ.get("CARTOGRAPH_MAX_RESULTS", "40"))
 mcp = FastMCP("cartograph")
 store = open_graph(GRAPH_PATH)  # loaded once, read-only for the session
 
+# Jev (System One) is on when TYPESAFE_API_KEY is set (CARTOGRAPH_JEV=0 turns it off):
+# it routes regex-miss queries, adds a relevance feature to `search`, and tiers
+# `smart_context`. Without it every tool keeps its deterministic behaviour.
+_jev = load_jev()
+_judge = RelevanceJudge(_jev) if _jev else None
+_tiering = PackTiering(_jev) if _jev else None
+
 # Built once over the loaded graph; None when the graph is empty (guarded in tools).
 _retriever: HybridRetriever | None = None
 if store.stats().get("nodes", 0):
@@ -45,7 +53,11 @@ if store.stats().get("nodes", 0):
     if wpath and os.path.exists(wpath):
         with open(wpath) as fh:
             weights = RerankWeights(**json.load(fh))
-    _retriever = HybridRetriever(store, weights=weights)
+    if _judge is not None and (weights is None or not weights.judge):
+        from .eval_retrieval import JUDGE_WEIGHT_DEFAULT
+        weights = weights or RerankWeights()
+        weights.judge = JUDGE_WEIGHT_DEFAULT
+    _retriever = HybridRetriever(store, weights=weights, judge=_judge)
 
 
 def _dump(obj) -> str:
@@ -194,7 +206,8 @@ def smart_context(task: str, budget_tokens: int = 6000) -> str:
     structurally complete than reading files."""
     if _retriever is None:
         return _dump({"error": "graph is empty"})
-    pack, ledger = build_smart_pack(store, task, budget_tokens=budget_tokens, retriever=_retriever)
+    pack, ledger = build_smart_pack(store, task, budget_tokens=budget_tokens, retriever=_retriever,
+                                    tiering=_tiering)
     return _dump({"task": pack.task, "total_tokens": pack.total_tokens,
                   "truncated": pack.truncated, "citations": pack.citations,
                   "units": [{"title": u.title, "tier": u.kind, "content": u.content}
@@ -233,11 +246,37 @@ def fault_propagation(symptom: str, max_hops: int = 4, limit: int = 10) -> str:
 def route(query: str) -> str:
     """Classify a request: if it is a structural question the graph answers exactly,
     return the deterministic tool to call (no model needed); otherwise recommend a
-    model tier and context budget. The cost/correctness control surface."""
-    r = route_query(query)
+    model tier and context budget. The cost/correctness control surface. With Jev
+    configured, phrasings the rules miss are still classified and their entity
+    arguments selected from graph symbols."""
+    candidates = None
+    if _jev is not None:
+        seen: list[str] = []
+        for tok in _identifier_tokens(query):
+            for n in store.search_symbols(tok, 3):
+                if n.name not in seen:
+                    seen.append(n.name)
+        candidates = seen[:24]
+    r = route_query(query, jev=_jev, candidates=candidates)
     return _dump({"strategy": r.strategy, "tool": r.tool, "args": r.args,
                   "deterministic": r.deterministic, "model": r.model,
-                  "budget_tokens": r.budget_tokens, "reason": r.reason})
+                  "budget_tokens": r.budget_tokens, "reason": r.reason,
+                  "confidence": r.confidence})
+
+
+_STOP = {"the", "a", "an", "of", "to", "from", "what", "which", "who", "how", "does", "do",
+         "is", "are", "in", "on", "for", "and", "or", "if", "change", "changes", "calls",
+         "call", "path", "flow", "breaks", "break", "impact", "service", "endpoint", "endpoints"}
+
+
+def _identifier_tokens(query: str) -> list[str]:
+    """Words in the query that could name a graph entity (skip stopwords/short words)."""
+    import re
+    out = []
+    for w in re.findall(r"[A-Za-z_][\w./-]*", query):
+        if len(w) >= 3 and w.lower() not in _STOP and w not in out:
+            out.append(w)
+    return out
 
 
 def main() -> None:
@@ -246,7 +285,9 @@ def main() -> None:
               f"`cartograph build` or `cartograph index --scip index.scip --repo grill`.",
               file=sys.stderr)
     else:
-        print(f"cartograph: serving {store.stats()} from {GRAPH_PATH!r}", file=sys.stderr)
+        print(f"cartograph: serving {store.stats()} from {GRAPH_PATH!r}"
+              + (f"; jev on ({_jev.model})" if _jev else "; jev off (set TYPESAFE_API_KEY)"),
+              file=sys.stderr)
     mcp.run()  # stdio transport
 
 

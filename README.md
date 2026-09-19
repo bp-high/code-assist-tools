@@ -1,7 +1,10 @@
 # code-assist-tools
 
 Four tools for making off-the-shelf AI coding agents (**Claude Code**, **opencode**)
-work better on a real codebase.
+work better on a real codebase — plus one shared seam, **[jev](jev/)**, that puts a
+System One model (TypeSafe's Jev: typed, calibrated decisions in one forward pass) at
+the decision points the tools used to make with regexes, rank positions, or a full
+Claude call.
 
 - **[Cartograph](cartograph-mcp/)** — a service-level **code knowledge graph + MCP
   server**. The *map*: who calls what, which services expose which APIs, where data
@@ -21,11 +24,17 @@ work better on a real codebase.
   gymnasium-like `reset()/step(patch)` env — so you can train/evaluate agents on your own
   repos and commits.
 
-**Map · house style · version awareness · training data.** Together the agent gets
-structural recall (graph tools over MCP), the repo's conventions (a tuned `CLAUDE.md`), a
-heads-up before a dependency bump breaks it, and a way to be trained/evaluated on the
-repo's own history. All four are standalone, pure-stdlib, deterministic-core + LLM-seam,
-and tested.
+- **[jev](jev/)** — the **System One seam**. *The reflexes*: routing, reranking,
+  gating, filtering and scoring decisions answered by Jev (Noul / Choice / Score with
+  probabilities) in ~100 ms for ~$0.04 per million tokens, so every tool spends fewer
+  Claude tokens and makes fewer wrong turns. Jev decides; Claude still writes.
+
+**Map · house style · version awareness · training data · reflexes.** Together the agent
+gets structural recall (graph tools over MCP), the repo's conventions (a tuned
+`CLAUDE.md`), a heads-up before a dependency bump breaks it, a way to be
+trained/evaluated on the repo's own history, and cheap calibrated judgment at each
+decision point. All are standalone, pure-stdlib, deterministic-core + model-seam, and
+tested; every Jev seam is off (deterministic) until `TYPESAFE_API_KEY` is set.
 
 ## Demo — playbooks for real Swiggy repos
 
@@ -42,6 +51,24 @@ Palate artifacts per repo into [`playbooks/`](playbooks/). It reuses an existing
 (needs `scip-go` / `scip-typescript` / `scip-python` on PATH; a missing one just skips
 that repo). See [`playbooks/README.md`](playbooks/README.md) for the four artifacts
 (`CLAUDE.md`, `doc.md`, `playbook.md`, `deep.md`).
+
+## Jev — the System One seam (optional, cheap)
+
+```bash
+cp .env.example .env                 # paste your TypeSafe key (https://console.typesafe.ai/)
+set -a; source .env; set +a          # exports TYPESAFE_API_KEY
+pip install -e ./jev && jev ping     # or leave it on sys.path — the tools find ../jev
+```
+
+Then add `--jev` to any CLI (`cartograph retrieval-eval --jev`, `palate optimize --jev`,
+`almanac --jev scan`, `crucible --jev mine`, `python demo.py --jev`); the MCP server
+turns it on by itself when the key is present. What each seam replaces, with the
+questions and thresholds (`<tool>/judgments.py`), is in [`jev/README.md`](jev/README.md):
+Cartograph routes regex-miss queries and reranks with a relevance judge; Palate prunes
+noise before Claude and judges LLM-written rules from their text; Almanac confirms fuzzy
+deprecation hits from the receiver and gates codemods; Crucible triages commits and adds
+a patch-progress reward; every runner can route the `claude --model` tier per task and
+run `jev guard` as a PreToolUse hook that blocks destructive Bash.
 
 ## Using them with Claude Code / opencode
 
@@ -132,9 +159,11 @@ code-assist-tools/
 ├── palate/           the per-codebase playbook optimizer          (README)
 ├── almanac/          the dependency deprecation tracker           (README)
 ├── crucible/         the repo→RL/SFT environment generator        (README)
+├── jev/              the shared System One seam (client, CLI, hook) (README)
 ├── playbooks/        generated playbooks for 4 Swiggy repos       (README)
-└── demo.py           builds playbooks/ (+ --migrate nudges, --tasks RL data)
+├── .env.example      where TYPESAFE_API_KEY goes
+└── demo.py           builds playbooks/ (+ --migrate nudges, --tasks RL data, --jev)
 ```
 
 ## Docs
-- [cartograph-mcp/README.md](cartograph-mcp/README.md) · [palate/README.md](palate/README.md) · [almanac/README.md](almanac/README.md) · [crucible/README.md](crucible/README.md) · [playbooks/README.md](playbooks/README.md)
+- [cartograph-mcp/README.md](cartograph-mcp/README.md) · [palate/README.md](palate/README.md) · [almanac/README.md](almanac/README.md) · [crucible/README.md](crucible/README.md) · [jev/README.md](jev/README.md) · [playbooks/README.md](playbooks/README.md)

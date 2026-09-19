@@ -13,7 +13,9 @@ Improvements over the BFS pack in retrieval.py:
     agent answers) what was actually used — the input to a faithfulness metric
 
 Card summaries are deterministic templates here; the production seam is an LLM
-summariser writing cached service/API cards."""
+summariser writing cached service/API cards. Two System One seams (judgments.py):
+`tiering` decides per hit whether the task needs the full body, a card, or nothing;
+`mark_used_by_answer` fills the ledger's used-flags so utilization is measured."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -171,11 +173,12 @@ def card(store: GraphStore, n: Node) -> str:
 def build_smart_pack(store: GraphStore, task: str, seeds: Optional[Iterable[str]] = None,
                      budget_tokens: int = 6000, retriever: Optional[HybridRetriever] = None,
                      max_focus: int = 2, order: str = "lost_in_middle",
-                     rot_threshold: int = 0) -> tuple[ContextPack, ContextLedger]:
+                     rot_threshold: int = 0, tiering=None) -> tuple[ContextPack, ContextLedger]:
     """Rank with the hybrid retriever, then pack: full bodies for the top focus
     nodes, compressed cards for the rest, greedily to budget. `order` places the
     highest-value units at the head and tail (lost-in-the-middle mitigation).
-    Returns the pack and an observability ledger."""
+    `tiering` (judgments.PackTiering) replaces rank-position tiering with a per-hit
+    judgment: full_body / card / skip. Returns the pack and an observability ledger."""
     retriever = retriever or HybridRetriever(store)
     hits = retriever.search(task, seeds=seeds, limit=24)
     ledger = ContextLedger(task=task, budget=budget_tokens, ordering=order,
@@ -183,12 +186,26 @@ def build_smart_pack(store: GraphStore, task: str, seeds: Optional[Iterable[str]
     selected: list[tuple[ContextUnit, float]] = []
     total = 0
 
+    tiers: dict = {}
+    if tiering is not None:
+        cands = [(h.node_id, card(store, store.get_node(h.node_id))) for h in hits if store.get_node(h.node_id)]
+        tiers = tiering(task, cands) or {}
+    n_focus = 0
     for rank, h in enumerate(hits):
         n = store.get_node(h.node_id)
         if not n:
             continue
-        is_focus = rank < max_focus and (n.attrs.get("body") or n.attrs.get("signature"))
+        has_body = bool(n.attrs.get("body") or n.attrs.get("signature"))
+        if tiers:
+            from .judgments import MAX_FULL_BODIES
+            tier_choice = tiers.get(h.node_id, "card")
+            if tier_choice == "skip":
+                continue
+            is_focus = tier_choice == "full_body" and has_body and n_focus < MAX_FULL_BODIES
+        else:
+            is_focus = rank < max_focus and has_body
         if is_focus:
+            n_focus += 1
             content = n.attrs.get("body") or n.attrs.get("signature") or n.name
             tier = "focus"
         else:

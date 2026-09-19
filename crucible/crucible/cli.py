@@ -5,7 +5,9 @@
     crucible env   --repo . --task <id>            # reset one task's env (sanity check)
     crucible run   --repo . [--task <id>] --claude  # roll out Claude Code, score reward (credits)
 
-`mine`/`build`/`env` are deterministic & free. `run` drives Claude Code (spends credits)."""
+`mine`/`build`/`env` are deterministic & free. `run` drives Claude Code (spends credits).
+`--jev` (needs TYPESAFE_API_KEY) triages commits into cleaner tasks, routes the model tier
+per task, and adds a patch-progress term to the shaped reward."""
 from __future__ import annotations
 
 import argparse
@@ -21,20 +23,34 @@ def _repo_name(path: str) -> str:
     return os.path.basename(os.path.abspath(path)) or "repo"
 
 
+def _jev(args):
+    if not getattr(args, "jev", False):
+        return None
+    from .judgments import load_jev
+    j = load_jev()
+    if j is None:
+        print("--jev: TYPESAFE_API_KEY not set (or jev package missing); running without it.",
+              file=sys.stderr)
+    return j
+
+
 def cmd_mine(args) -> int:
     commits = mine(args.repo, limit=args.limit)
-    tasks = build_tasks(commits, repo=_repo_name(args.repo), require_tests=not args.no_tests)
+    tasks = build_tasks(commits, repo=_repo_name(args.repo), require_tests=not args.no_tests,
+                        jev=_jev(args))
     s = stats(commits, tasks)
     print(f"{s['commits']} commits scanned · {s['tasks']} task-worthy "
           f"(yield {s['yield']:.0%}, {s['with_tests']} with tests)")
     for t in tasks[:args.show]:
-        print(f"  {t.id}  «{t.prompt[:60]}»  code={t.code_files} tests={t.test_files}")
+        tag = f"  [{t.kind} d={t.difficulty}]" if t.kind else ""
+        print(f"  {t.id}  «{t.prompt[:60]}»  code={t.code_files} tests={t.test_files}{tag}")
     return 0
 
 
 def cmd_build(args) -> int:
     commits = mine(args.repo, limit=args.limit)
-    tasks = build_tasks(commits, repo=_repo_name(args.repo), require_tests=not args.no_tests)
+    tasks = build_tasks(commits, repo=_repo_name(args.repo), require_tests=not args.no_tests,
+                        jev=_jev(args))
     n = write_jsonl(tasks, args.out, repo_dir=args.repo)
     print(f"wrote {n} tasks -> {args.out} (SWE-bench-style: problem_statement, patch, test_patch, verifier)")
     return 0
@@ -70,18 +86,21 @@ def cmd_run(args) -> int:
         print("run needs --claude (drives Claude Code; spends credits).")
         return 2
     print("rolling out Claude Code on the task env(s) (spends credits)…", file=sys.stderr)
-    res = evaluate(args.repo, tasks[:args.limit_tasks], model=args.model)
+    res = evaluate(args.repo, tasks[:args.limit_tasks], model=args.model, jev=_jev(args))
     print(f"pass@1 {res['pass@1']}  mean_reward {res['mean_reward']}  (n={res['n']})")
     for r in res["rows"]:
-        print(f"  {r['task']}: reward={r['reward']} passed={r['passed']} loc={r['localization']}")
+        extra = f" progress={r['progress']}" if "progress" in r else ""
+        print(f"  {r['task']}: reward={r['reward']} passed={r['passed']} loc={r['localization']}"
+              f"{extra} model={r.get('model')}")
     return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="crucible",
                                 description="Turn a repo's git history into RL/SFT environments for coding agents")
+    p.add_argument("--jev", action="store_true",
+                   help="use Jev (System One): triage commits, route model tier, progress reward")
     sub = p.add_subparsers(dest="cmd", required=True)
-    common = dict()
 
     m = sub.add_parser("mine", help="commit history -> task-worthy count")
     m.add_argument("--repo", default="."); m.add_argument("--limit", type=int, default=300)

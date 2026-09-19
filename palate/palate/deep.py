@@ -8,7 +8,9 @@ narrative, a concrete code example pulled from the actual source, and gotchas â€
 in the graph's evidence, not hallucinated.
 
 This is the live seam (spends Agent-SDK credits), so it is opt-in. With no `claude` CLI
-or on failure it falls back to the deterministic section, so output is never worse."""
+or on failure it falls back to the deterministic section, so output is never worse.
+With `jev`, sections are first scored on how much a code-grounded rewrite would help
+(judgments.rank_sections) and only the top `max_sections` go to Claude Code."""
 from __future__ import annotations
 
 from typing import Optional
@@ -43,15 +45,22 @@ def _enrich_section(section: Section, repo_dir: str, model: Optional[str]) -> Se
 
 
 def author_deep(graph, repo_dir: str, name: str = "Repo",
-                model: Optional[str] = None, sections: Optional[list] = None) -> PlaybookDoc:
+                model: Optional[str] = None, sections: Optional[list] = None,
+                jev=None, max_sections: int = 4, enrich=None) -> PlaybookDoc:
     """Build the structured skeleton, then have Claude Code deepen each section by
     reading the repo. `sections` optionally restricts which titles to enrich (the rest
-    stay deterministic) to bound cost."""
+    stay deterministic) to bound cost; with `jev` and no explicit list, Jev picks the
+    `max_sections` sections that most need the code. `enrich` is injectable for tests."""
     doc = build_document(graph, name=name)
+    enrich = enrich or _enrich_section
+    if sections is None and jev is not None:
+        from .judgments import DEEPEN_MIN_SCORE, rank_sections
+        ranked = rank_sections(doc.sections, jev)
+        sections = [s.title for s, sc in ranked[:max_sections] if sc >= DEEPEN_MIN_SCORE]
     enriched = []
     for s in doc.sections:
         if sections is None or s.title in sections:
-            enriched.append(_enrich_section(s, repo_dir, model))
+            enriched.append(enrich(s, repo_dir, model))
         else:
             enriched.append(s)
     return PlaybookDoc(name=doc.name, intro=doc.intro, sections=enriched)

@@ -15,7 +15,11 @@ This is the live seam that addresses Palate's two heuristic limits:
 
 Both shell out to `claude -p ... --output-format json` (like Cartograph's eval runner)
 and never run unless you ask for them — they spend Agent-SDK credits. Offline, the
-optimizer falls back to deterministic operators, so tests stay green and free."""
+optimizer falls back to deterministic operators, so tests stay green and free.
+
+With a Jev client (`jev=`), the summariser first asks one cheap System One question
+per convention — "is this noise?" — and only spends a Claude call on the keepers
+(judgments.judge_noise). Claude used to make that call with a `SKIP` branch."""
 from __future__ import annotations
 
 import json
@@ -70,8 +74,9 @@ def _extract_json_array(text: str) -> list:
 class ClaudeSummariser:
     """Rewrites a mined convention's evidence into a crisp rule via Claude Code."""
 
-    def __init__(self, model: Optional[str] = None, cwd: str = "."):
-        self.model, self.cwd = model, cwd
+    def __init__(self, model: Optional[str] = None, cwd: str = ".", jev=None):
+        self.model, self.cwd, self.jev = model, cwd, jev
+        self.dropped: list = []          # convention ids the Jev noise gate removed
 
     def rewrite(self, convention) -> Optional[Rule]:
         # Note: never expose Palate's internal `kind`/ids to the model — it leaks into
@@ -90,6 +95,10 @@ class ClaudeSummariser:
                     tags=(convention.id,), source="llm")
 
     def refine_playbook(self, playbook: Playbook, conventions) -> Playbook:
+        conventions = list(conventions)
+        if self.jev is not None:
+            from .judgments import prune_noise
+            playbook, self.dropped = prune_noise(playbook, conventions, self.jev)
         by_id = {c.id: c for c in conventions}
         rules = []
         for r in playbook.rules:

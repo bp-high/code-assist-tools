@@ -3,6 +3,7 @@
 
     python demo.py            # CLAUDE.md + doc.md + playbook.md for each repo (free)
     python demo.py --deep     # also author deep.md via Claude Code (spends credits)
+    python demo.py --jev      # Jev prunes noise / triages tasks / confirms scan hits (needs TYPESAFE_API_KEY)
     python demo.py --only grill moo-gbt
 
 For each repo the pipeline is:
@@ -31,8 +32,11 @@ ALMANAC = os.path.join(ROOT, "almanac")
 CRUCIBLE = os.path.join(ROOT, "crucible")
 PLAYBOOKS = os.path.join(ROOT, "playbooks")
 WORK = os.path.join(ROOT, ".work")            # scratch checkouts + indexes
-for p in (PALATE, CARTO, ALMANAC, CRUCIBLE):
+JEV = os.path.join(ROOT, "jev")
+for p in (PALATE, CARTO, ALMANAC, CRUCIBLE, JEV):
     sys.path.insert(0, p)
+
+JEV_CLIENT = None                              # set by --jev when TYPESAFE_API_KEY is present
 
 REPOS = [
     dict(name="grill", url="https://github.com/Swiggy/grill", lang="Go",
@@ -119,6 +123,7 @@ def build_graph(repo: dict) -> str | None:
 
 
 def build_playbooks(repo: dict, gp: str, deep: bool) -> tuple:
+    global JEV_CLIENT
     from palate.conventions import build_seed_playbook
     from palate.document import build_document
     from palate.graph import CodeGraph
@@ -135,14 +140,14 @@ def build_playbooks(repo: dict, gp: str, deep: bool) -> tuple:
 
     write("CLAUDE.md", build_seed_playbook(g, name=name).render())       # palate mine
     write("doc.md", build_document(g, name=name).render())               # palate author
-    write("playbook.md", optimize(g, name=name)[0].render())             # palate optimize
+    write("playbook.md", optimize(g, name=name, jev=JEV_CLIENT)[0].render())   # palate optimize
     made = ["CLAUDE.md", "doc.md", "playbook.md"]
     if deep:
         checkout = ensure_checkout(repo) if have("claude") else None
         if checkout:
             from palate.deep import author_deep
             log("deep: Claude Code reads the repo and writes prose + snippets (spends credits)…")
-            write("deep.md", author_deep(g, checkout, name=name).render())
+            write("deep.md", author_deep(g, checkout, name=name, jev=JEV_CLIENT).render())
             made.append("deep.md")
         else:
             log("SKIP deep.md: needs the `claude` CLI (and git to fetch a checkout)")
@@ -160,7 +165,7 @@ def run_migration(repo: dict) -> "dict | None":
     from almanac.plan import render_nudge, summarize
     from almanac.scan import scan
     deps = parse_manifests(checkout)
-    findings = scan(checkout, deps=deps)
+    findings = scan(checkout, deps=deps, jev=JEV_CLIENT)
     out = os.path.join(PLAYBOOKS, repo["name"], "migration.md")
     with open(out, "w") as fh:
         fh.write(render_nudge(findings, deps=deps, repo_name=repo["name"]))
@@ -192,7 +197,7 @@ def run_tasks(repo: dict) -> "int | None":
     from crucible.export import write_jsonl
     from crucible.gitmine import mine
     from crucible.tasks import build_tasks
-    tasks = build_tasks(mine(co, limit=500), repo=repo["name"])
+    tasks = build_tasks(mine(co, limit=500), repo=repo["name"], jev=JEV_CLIENT)
     out = os.path.join(PLAYBOOKS, repo["name"], "tasks.jsonl")
     write_jsonl(tasks, out, repo_dir=co)
     log(f"crucible: {len(tasks)} RL tasks -> playbooks/{repo['name']}/tasks.jsonl")
@@ -205,9 +210,16 @@ def main() -> None:
     ap.add_argument("--migrate", action="store_true", help="also scan deps with Almanac and write migration.md")
     ap.add_argument("--tasks", action="store_true", help="also mine RL tasks with Crucible (full clone) -> tasks.jsonl")
     ap.add_argument("--only", nargs="*", help="restrict to these repo names")
+    ap.add_argument("--jev", action="store_true",
+                    help="use Jev (System One) in every seam: noise pruning, scan confirmation, task triage (needs TYPESAFE_API_KEY)")
     args = ap.parse_args()
+    global JEV_CLIENT
+    if args.jev:
+        from jev import Jev
+        JEV_CLIENT = Jev.from_env()
+        print("jev: on" if JEV_CLIENT else "jev: TYPESAFE_API_KEY not set — running without it (copy .env.example)")
 
-    rule("Cartograph + Palate — playbooks for Swiggy OSS repos")
+    rule("Cartograph + Palate — playbooks for Swiggy OSS repos" + (" (+ Jev)" if JEV_CLIENT else ""))
     print("repo -> scip index -> cartograph graph -> palate {mine, author, optimize"
           + (", author --deep" if args.deep else "") + "}")
     summary = []

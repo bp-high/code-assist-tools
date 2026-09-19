@@ -48,6 +48,7 @@ Two ideas are load-bearing:
 | Context engineering | `cartograph/context.py` | `build_smart_pack`, `build_contract_pack`, `ContextLedger`, `token_growth` |
 | Trace fusion (novelty) | `cartograph/runtime.py` | `hot_paths`, `fault_propagation` |
 | Blast radius | `cartograph/retrieval.py` | `compute_blast_radius` |
+| System One seam (Jev): questions + thresholds | `cartograph/judgments.py` | `route_with_jev` (router), `RelevanceJudge` (rerank feature), `PackTiering`, `mark_used_by_answer` |
 | MCP server (15 tools) | `cartograph/server.py` | FastMCP tools |
 | Agent eval harness + verifiers | `cartograph/eval_runner.py`, `cartograph/eval_tasks.py` | `ablation`, `grill_slt`, `contract_integrity`, `blast_radius_precision` |
 
@@ -194,6 +195,12 @@ work gets a model tier + context budget sized to difficulty.
 'path from frontend to payment'                -> GRAPH/data_flow (no model)
 'implement a Tile38 cleaner mirroring FlushDB' -> MODEL/strong budget=8000
 ```
+
+With Jev configured (`TYPESAFE_API_KEY`), phrasings the rules miss go through a System
+One classifier (tool Choice + *structural?* Noul + task-shape Choice, confidence-gated)
+and the entity is *selected* from `code_search` candidates; the reranker gains a `judge`
+relevance feature (`retrieval-eval --jev` adds a `+jev` row) and `smart_context` tiers
+each hit by judgment. See `judgments.py` and `../jev/README.md`.
 
 ---
 

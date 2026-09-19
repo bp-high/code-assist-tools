@@ -82,6 +82,24 @@ private/internal scikit-learn API — moves between releases; ==0.23.2 works tod
 The clean repos get a one-line health summary, not a wall of pinned transitive deps —
 honest, and it surfaces *loose* constraints (the real upgrade risk) when present.
 
+## Jev (System One) seam
+
+`almanac --jev scan|nudge|fix|ingest` (needs `TYPESAFE_API_KEY`; see
+[`../jev/README.md`](../jev/README.md)). Questions and thresholds:
+[`almanac/judgments.py`](almanac/judgments.py).
+
+- **Receiver confirmation** — the low-confidence patterns (`.append(`, `.iteritems(`) that
+  needed Cartograph's receiver types are judged from the line plus two lines of context:
+  *does `code` call `symbol` from `package`, or an unrelated method with the same name?*
+  ≥0.7 → promoted to medium confidence with its real severity (so it reaches the nudge),
+  <0.2 → dropped (a `list.append`), in between → left low for a human.
+- **Changelog classification before Claude** — `ingest --llm --jev`: each regex-matched
+  line gets a Choice (removal / deprecation / param_rename / not_api_change); confident
+  non-API lines are dropped, so Claude only writes patterns for real changes.
+- **Codemod safety gate** — `fix --apply --jev`: each proposed regex rewrite is judged
+  *does this exact replacement preserve behaviour on this line?*; edits below 0.6 are
+  held back (listed for `--claude` or manual migration) instead of written.
+
 ## Honest scope
 
 - The seed DB is small and curated (numpy, pandas, scikit-learn, xgboost, react); the

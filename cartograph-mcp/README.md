@@ -160,6 +160,27 @@ json`) and reads cost and latency straight from its output. For a Go service,
 Swiggy's own grill SLT framework is the deterministic verifier
 (`eval_tasks.grill_slt`).
 
+## Jev (System One) seam
+
+With `TYPESAFE_API_KEY` set (see [`../jev/README.md`](../jev/README.md)) the server turns
+Jev on by itself (`CARTOGRAPH_JEV=0` to disable); the CLIs take `--jev`. Questions and
+thresholds: [`cartograph/judgments.py`](cartograph/judgments.py).
+
+- **`route`** — the regexes still answer first (exact, free). On a miss, one Jev request
+  picks the graph tool (Choice over 11), decides *is this purely structural?* (Noul) and
+  the task shape; a second request **selects** the entity from `code_search` candidates
+  (with a `none` option — nothing is ever invented). Unsure → the model route, with the
+  tier and budget sized from the shape.
+- **`search`** — a `judge` rerank feature: one Noul per candidate, 20 per request, "must a
+  developer read or change this for `query`?". Weight 0 offline; `cartograph
+  retrieval-eval --jev` adds a `+jev` row (recall, nDCG, hard-negative intrusion, and the
+  real Jev cost per 1k queries), `train-reranker --jev` learns the weight from graph-gold
+  labels.
+- **`smart_context`** — per hit, Choice `full_body` / `card` / `skip` replaces rank-position
+  tiering; `judgments.mark_used_by_answer` fills the ledger's used-flags after the agent
+  answers so `ContextLedger.utilization()` is a measurement, not a placeholder.
+- **`ablate --jev`** — the `claude --model` tier is routed per task prompt.
+
 ## Tests
 
 ```bash

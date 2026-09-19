@@ -22,6 +22,8 @@ def to_record(task, repo_dir: Optional[str] = None) -> dict:
         "test_files": task.test_files,
         "verifier": task.verifier,
     }
+    if task.kind:
+        rec.update(kind=task.kind, prompt_quality=task.prompt_quality, difficulty=task.difficulty)
     if repo_dir:
         rec["patch"] = gitmine.show_patch(repo_dir, task.solution_commit, task.code_files)
         rec["test_patch"] = gitmine.show_patch(repo_dir, task.solution_commit, task.test_files)

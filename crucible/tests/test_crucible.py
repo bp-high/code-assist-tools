@@ -112,3 +112,43 @@ def test_repoenv_episode(tmp_path):
         assert info["touched"] == ["m.py"]
     finally:
         env.close()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not available")
+def test_repoenv_submit_from_edited_worktree(tmp_path):
+    """The runner's path: the agent edits the worktree in place; `submit` captures the
+    diff (new files too), reverts, and steps it — the tests laid down at reset must not
+    leak into the agent's patch."""
+    repo = tmp_path / "r"
+    repo.mkdir()
+
+    def git(*a):
+        subprocess.run(["git", *a], cwd=repo, check=True, capture_output=True)
+
+    git("init", "-q")
+    git("config", "user.email", "t@t"); git("config", "user.name", "t")
+    (repo / "m.py").write_text("def f():\n    return 0\n")
+    git("add", "."); git("commit", "-qm", "base")
+    base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
+    (repo / "m.py").write_text("def f():\n    return 42\n")
+    (repo / "test_m.py").write_text("from m import f\n\n\ndef test_f():\n    assert f() == 42\n")
+    git("add", "."); git("commit", "-qm", "fix f to return 42")
+    sol = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
+
+    from crucible.tasks import Task
+    task = Task(id="r-fix", repo="r", base_commit=base, solution_commit=sol,
+                prompt="make f return 42", code_files=["m.py"], test_files=["test_m.py"],
+                verifier="python -c \"import m; assert m.f()==42\"")
+    env = RepoEnv(str(repo), task)          # test_patch fetched from git and committed at reset
+    obs = env.reset()
+    try:
+        assert os.path.exists(os.path.join(obs.workdir, "test_m.py"))
+        with open(os.path.join(obs.workdir, "m.py"), "w") as fh:
+            fh.write("def f():\n    return 42\n")
+        with open(os.path.join(obs.workdir, "helper.py"), "w") as fh:
+            fh.write("X = 1\n")
+        patch, (_o, reward, done, info) = env.submit()
+        assert reward["passed"] and reward["reward"] == 1.0
+        assert set(info["touched"]) == {"m.py", "helper.py"} and "test_m.py" not in patch
+    finally:
+        env.close()

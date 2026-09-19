@@ -66,6 +66,25 @@ obs, reward, done, info = env.step(agent_patch)   # run the verifier → reward 
 env.close()
 ```
 
+## Jev (System One) seam
+
+`crucible --jev mine|build|run` (needs `TYPESAFE_API_KEY`; see
+[`../jev/README.md`](../jev/README.md)). Questions and thresholds:
+[`crucible/judgments.py`](crucible/judgments.py).
+
+- **Task triage** — a commit that changes code + tests is only *structurally* a task; Jev
+  judges each one: kind (chores and reverts dropped when confident), *is the subject a
+  usable prompt?* ("wip", "fix" dropped), and a difficulty level. Kept tasks carry
+  `kind` / `prompt_quality` / `difficulty` into `tasks.jsonl` for curricula and
+  stratified evals.
+- **Progress reward** — when the tests fail, the shaped reward adds a Score of the agent's
+  patch against the gold patch (unrelated / right place / partially correct /
+  equivalent): `0.1 + 0.2·localization + 0.2·progress`. Passing tests still returns 1.0.
+- **Model routing** — `run --claude --jev` picks the `claude --model` tier per task prompt;
+  each row records the model and progress used.
+- Rollouts also gained `RepoEnv.submit()`: the agent's worktree edits are captured as a
+  patch (new files included), the tree is reverted, and the same `step()` path scores it.
+
 ## Honest scope
 
 - Task quality is heuristic: "changes code + tests, ≤10 files." Good commits make good

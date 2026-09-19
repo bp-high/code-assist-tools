@@ -6,7 +6,12 @@ recipe — an agent is given the base state + the tests and must reproduce the s
 so the tests pass.
 
 The split (which files are code vs tests) is what makes the reward checkable, so it lives
-here. Patches are fetched lazily from git (gitmine.show_patch) when building the env."""
+here. Patches are fetched lazily from git (gitmine.show_patch) when building the env.
+
+With a Jev client (`build_tasks(..., jev=)`), each task-worthy commit is triaged
+(judgments.triage_tasks): chores and reverts are dropped, content-free subjects
+("wip", "fix") are dropped as unusable prompts, and the rest carry `kind`,
+`prompt_quality` and `difficulty` for curricula and stratified evals."""
 from __future__ import annotations
 
 import os
@@ -48,12 +53,18 @@ class Task:
     code_files: list = field(default_factory=list)    # gold edit surface
     test_files: list = field(default_factory=list)     # the reward
     verifier: str = "true"
+    kind: str = ""                 # feature | bugfix | refactor | other  (Jev triage)
+    prompt_quality: float = -1.0   # P(subject is a usable prompt); -1 = not judged
+    difficulty: float = -1.0       # 0 trivial .. 3 large; -1 = not judged
 
     def to_dict(self) -> dict:
-        return {"id": self.id, "repo": self.repo, "base_commit": self.base_commit,
-                "solution_commit": self.solution_commit, "prompt": self.prompt,
-                "code_files": self.code_files, "test_files": self.test_files,
-                "verifier": self.verifier}
+        d = {"id": self.id, "repo": self.repo, "base_commit": self.base_commit,
+             "solution_commit": self.solution_commit, "prompt": self.prompt,
+             "code_files": self.code_files, "test_files": self.test_files,
+             "verifier": self.verifier}
+        if self.kind:
+            d.update(kind=self.kind, prompt_quality=self.prompt_quality, difficulty=self.difficulty)
+        return d
 
 
 def commit_to_task(commit, repo: str = "repo", require_tests: bool = True,
@@ -74,13 +85,17 @@ def commit_to_task(commit, repo: str = "repo", require_tests: bool = True,
 
 
 def build_tasks(commits: list, repo: str = "repo", require_tests: bool = True,
-                max_files: int = 10) -> list:
-    """Map a commit list to the tasks worth training/evaluating on."""
+                max_files: int = 10, jev=None) -> list:
+    """Map a commit list to the tasks worth training/evaluating on. With `jev`, the
+    structurally task-worthy commits are triaged semantically as well."""
     out = []
     for c in commits:
         t = commit_to_task(c, repo=repo, require_tests=require_tests, max_files=max_files)
         if t:
             out.append(t)
+    if jev is not None and out:
+        from .judgments import triage_tasks
+        out = triage_tasks(out, jev)
     return out
 
 

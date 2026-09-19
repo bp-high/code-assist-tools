@@ -1,0 +1,13 @@
+{
+  "_comment": "Claude Code: merge into .claude/settings.json (project) or ~/.claude/settings.json. Before any Bash tool call, `jev guard` asks Jev whether the command is destructive or leaks secrets and blocks it (exit 2) above the thresholds in jev/agent.py. Needs TYPESAFE_API_KEY; without it the hook allows everything unless JEV_GUARD_FAIL_CLOSED=1.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "jev guard", "timeout": 15 }
+        ]
+      }
+    ]
+  }
+}

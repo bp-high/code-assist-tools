@@ -3,7 +3,10 @@
 Primary signal is execution-based and verifiable (Agent-RLVR): do the commit's tests
 pass after the agent's patch? Below that, a shaped localization signal — did the agent
 edit the files the gold solution touched — gives partial credit and a dense gradient for
-RL. The localization reward can be sharpened with Cartograph's graph-derived blast radius."""
+RL. The localization reward can be sharpened with Cartograph's graph-derived blast radius,
+and with a Jev client the partial credit also includes a `progress` judgment of the
+agent's patch against the gold patch (judgments.progress_score) — a denser gradient
+than file overlap, while passing tests still dominates."""
 from __future__ import annotations
 
 import subprocess
@@ -25,18 +28,25 @@ def localization_recall(predicted: list, gold: list) -> float:
 
 
 def shaped_reward(passed: bool, predicted_files: list, gold_files: list,
-                  applied: bool = True) -> dict:
+                  applied: bool = True, progress: Optional[float] = None) -> dict:
     """Aggregate reward in [0,1]: tests passing dominates; otherwise partial credit for
-    applying and for localizing to the right files."""
+    applying and for localizing to the right files, split with `progress` (0..1, how
+    close the patch is to the gold change) when a judge supplied one."""
+    loc = localization_recall(predicted_files, gold_files)
     if passed:
         total = 1.0
     elif not applied:
         total = 0.0
+    elif progress is None:
+        total = 0.1 + 0.4 * loc
     else:
-        total = 0.1 + 0.4 * localization_recall(predicted_files, gold_files)
-    return {"reward": round(total, 4), "passed": passed, "applied": applied,
-            "localization": round(localization_recall(predicted_files, gold_files), 4),
-            "overlap": round(file_overlap(predicted_files, gold_files), 4)}
+        total = 0.1 + 0.2 * loc + 0.2 * progress
+    out = {"reward": round(total, 4), "passed": passed, "applied": applied,
+           "localization": round(loc, 4),
+           "overlap": round(file_overlap(predicted_files, gold_files), 4)}
+    if progress is not None:
+        out["progress"] = round(progress, 4)
+    return out
 
 
 # --- execution seams -------------------------------------------------------

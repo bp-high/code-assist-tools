@@ -6,13 +6,15 @@ a graph channel bolted on:
 
     recall  = BM25 (lexical) + dense embeddings + personalized PageRank (graph)
     fuse    = reciprocal rank fusion
-    rerank  = linear model over structural + trace features
+    rerank  = linear model over structural + trace features (+ an optional `judge`
+              feature: a System One relevance probability per candidate, see
+              judgments.RelevanceJudge)
 
-Every channel is pure-stdlib so it runs offline and deterministically. The two
-pluggable seams for production are the Embedder (swap the hashing default for a real
-code-embedding model) and the reranker weights (learn them from graph-generated QA;
-see eval_retrieval.train_reranker). The ablation toggles let eval_retrieval prove
-each channel earns its cost."""
+Every channel is pure-stdlib so it runs offline and deterministically. The pluggable
+seams for production are the Embedder (swap the hashing default for a real
+code-embedding model), the reranker weights (learn them from graph-generated QA;
+see eval_retrieval.train_reranker) and the judge (Jev). The ablation toggles let
+eval_retrieval prove each channel earns its cost."""
 from __future__ import annotations
 
 import math
@@ -221,6 +223,8 @@ class RetrievalConfig:
     trace: bool = True
     expand_seeds: int = 3      # derive PPR seeds from top recall hits when none given
     candidate_pool: int = 30
+    judge: bool = True         # use the judge callable (if one is given) as a feature
+    judge_pool: int = 20       # only the top-N pre-judge candidates are judged
 
 
 @dataclass
@@ -232,6 +236,7 @@ class RerankWeights:
     name_exact: float = 1.6
     edge_match: float = 0.7
     trace_hot: float = 0.6
+    judge: float = 0.0         # System One relevance; 0 keeps offline results identical
 
     def as_dict(self) -> dict:
         return dict(self.__dict__)
@@ -244,8 +249,9 @@ class HybridRetriever:
     snapshot, so it works against any backend (in-memory or Kuzu mirror)."""
 
     def __init__(self, store: GraphStore, embedder: Optional[Embedder] = None,
-                 weights: Optional[RerankWeights] = None):
+                 weights: Optional[RerankWeights] = None, judge=None):
         self.weights = weights or RerankWeights()
+        self.judge = judge     # callable(query, [(node_id, text)]) -> {node_id: p}
         snap = store.snapshot()
         self.nodes = {n["id"]: n for n in snap["nodes"]}
         self.text = {nid: self._doc_text(n) for nid, n in self.nodes.items()}
@@ -290,9 +296,10 @@ class HybridRetriever:
 
     def search(self, query: str, seeds: Optional[Iterable[str]] = None,
                limit: int = 10, config: Optional[RetrievalConfig] = None,
-               weights: Optional[RerankWeights] = None) -> list[RetrievalHit]:
+               weights: Optional[RerankWeights] = None, judge=None) -> list[RetrievalHit]:
         cfg = config or RetrievalConfig()
         wts = weights or self.weights
+        judge = judge if judge is not None else self.judge
         q_tokens = tokenize(query)
 
         lex = dict(self.bm25.search(q_tokens, cfg.candidate_pool)) if cfg.lexical else {}
@@ -324,6 +331,7 @@ class HybridRetriever:
                 "edge_match": self._edge_match(nid, seed_set) if seed_set else 0.0,
                 "trace_hot": self._trace_hotness(nid) if cfg.trace else 0.0,
             }
+            comp["judge"] = 0.0
             if cfg.rerank:
                 w = wts.as_dict()
                 score = sum(w[f] * comp[f] for f in w)
@@ -333,6 +341,18 @@ class HybridRetriever:
             scored.append((nid, score, comp))
 
         scored.sort(key=lambda x: (-x[1], x[0]))   # node_id tiebreak -> deterministic
+
+        # judge stage: a System One relevance probability for the top pool, weighted in.
+        jw = wts.judge if cfg.rerank else 1.0
+        if judge is not None and cfg.judge and jw and scored:
+            pool = scored[:cfg.judge_pool]
+            probs = judge(query, [(nid, self.text[nid]) for nid, _, _ in pool]) or {}
+            rescored = []
+            for nid, score, comp in pool:
+                p = float(probs.get(nid, 0.0))
+                comp["judge"] = p
+                rescored.append((nid, score + jw * p, comp))
+            scored = sorted(rescored, key=lambda x: (-x[1], x[0])) + scored[cfg.judge_pool:]
         hits = []
         for nid, score, comp in scored[:limit]:
             n = self.nodes[nid]

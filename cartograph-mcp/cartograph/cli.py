@@ -66,13 +66,29 @@ def cmd_qa(args: argparse.Namespace) -> int:
     return 0
 
 
+def _jev_judge(args):
+    """The System One relevance judge when --jev is given and a key is configured."""
+    if not getattr(args, "jev", False):
+        return None
+    from .judgments import RelevanceJudge, load_jev
+    j = load_jev()
+    if j is None:
+        print("--jev: TYPESAFE_API_KEY not set (or jev package missing); running without it.",
+              file=sys.stderr)
+        return None
+    return RelevanceJudge(j)
+
+
 def cmd_retrieval_eval(args: argparse.Namespace) -> int:
     from .eval_retrieval import generate_retrieval_benchmark, print_ablation, run_ablation
     store = open_graph(args.graph)
     bench = generate_retrieval_benchmark(store)
     print(f"retrieval benchmark: {len(bench)} tasks (gold derived from graph structure)\n")
-    rows = run_ablation(store, bench, k=args.k)
+    judge = _jev_judge(args)
+    rows = run_ablation(store, bench, k=args.k, judge=judge)
     print_ablation(rows, k=args.k)
+    if judge is not None:
+        print(f"\njev usage: {judge.jev.usage.as_dict()}")
     if args.out:
         with open(args.out, "w") as fh:
             json.dump(rows, fh, indent=2)
@@ -83,7 +99,7 @@ def cmd_retrieval_eval(args: argparse.Namespace) -> int:
 def cmd_train_reranker(args: argparse.Namespace) -> int:
     from .eval_retrieval import train_reranker
     store = open_graph(args.graph)
-    weights, report = train_reranker(store, k=args.k)
+    weights, report = train_reranker(store, k=args.k, judge=_jev_judge(args))
     for key in ("train_ndcg_default", "train_ndcg_trained",
                 "test_ndcg_default", "test_ndcg_trained"):
         print(f"  {key}: {report[key]}")
@@ -113,8 +129,12 @@ def cmd_ablate(args: argparse.Namespace) -> int:
     from .eval_tasks import GRILL_TASKS, go_test, grill_slt
     verify = {"go_test": lambda t, r, d: go_test(d),
               "grill_slt": lambda t, r, d: grill_slt(d)}.get(args.verify)
+    jev = None
+    if args.jev:
+        from .judgments import load_jev
+        jev = load_jev()
     rows = ablation(GRILL_TASKS, repo_dir=args.repo, mcp_config=args.mcp_config,
-                    model=args.model, verify=verify)
+                    model=args.model, verify=verify, jev=jev)
     print_ablation(rows)
     if args.out:
         with open(args.out, "w") as fh:
@@ -156,12 +176,14 @@ def build_parser() -> argparse.ArgumentParser:
     re_.add_argument("--graph", default="graph.json")
     re_.add_argument("--k", type=int, default=5)
     re_.add_argument("--out", default=None, help="write rows to JSON")
+    re_.add_argument("--jev", action="store_true", help="add a +jev row (System One relevance judge; needs TYPESAFE_API_KEY)")
     re_.set_defaults(func=cmd_retrieval_eval)
 
     tr = sub.add_parser("train-reranker", help="fit rerank weights on graph-derived labels")
     tr.add_argument("--graph", default="graph.json")
     tr.add_argument("--k", type=int, default=5)
     tr.add_argument("--out", default="rerank_weights.json")
+    tr.add_argument("--jev", action="store_true", help="also learn the judge feature's weight (needs TYPESAFE_API_KEY)")
     tr.set_defaults(func=cmd_train_reranker)
 
     cc = sub.add_parser("contract-check", help="verify cross-service contract integrity")
@@ -174,6 +196,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--model", default=None)
     a.add_argument("--verify", choices=["go_test", "grill_slt"], default=None)
     a.add_argument("--out", default=None, help="write rows to JSON")
+    a.add_argument("--jev", action="store_true", help="route the model tier per task with Jev")
     a.set_defaults(func=cmd_ablate)
     return p
 

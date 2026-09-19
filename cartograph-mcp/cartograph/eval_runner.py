@@ -83,21 +83,27 @@ def run_opencode(prompt: str, repo_dir: str = ".", model: Optional[str] = None,
 
 
 def ablation(tasks, repo_dir: str, mcp_config: str, model: Optional[str] = None,
-             verify=None) -> list[dict]:
+             verify=None, jev=None) -> list[dict]:
     """Run each task with the graph MCP on and off; hold everything else constant.
     `verify(task, run_result, repo_dir) -> bool` is the deterministic verifier.
-    Returns one row per (task, condition) with pass / cost / latency / turns."""
+    Returns one row per (task, condition) with pass / cost / latency / turns.
+    With `jev` and no explicit `model`, the model tier is routed per task
+    (jev.agent.route_model) so lookups don't pay for the frontier model."""
     rows = []
     for t in tasks:
+        task_model = model
+        if model is None and jev is not None:
+            from jev.agent import route_model
+            task_model = route_model(t.prompt, jev).model
         for label, cfg in (("mcp_off", None), ("mcp_on", mcp_config)):
             r = run_claude_code(t.prompt, repo_dir=repo_dir, mcp_config=cfg,
-                                model=model,
+                                model=task_model,
                                 allowed_tools="mcp__cartograph__*,Read,Edit,Bash"
                                 if cfg else "Read,Edit,Bash,Grep")
             passed = bool(verify(t, r, repo_dir)) if (verify and r.ok) else r.ok
             rows.append({"task": t.id, "condition": label, "passed": passed,
                          "cost_usd": r.cost_usd, "duration_ms": r.duration_ms,
-                         "num_turns": r.num_turns, "error": r.error})
+                         "num_turns": r.num_turns, "error": r.error, "model": task_model})
     return rows
 
 

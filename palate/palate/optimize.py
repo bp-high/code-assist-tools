@@ -15,7 +15,10 @@ Two mutation sources:
 
 Two evaluator seams:
   - CoverageEvaluator (here): deterministic, offline; scores by how well a playbook
-    covers the conventions each task's graph-derived gold solution needs.
+    covers the conventions each task's graph-derived gold solution needs. Pass
+    `judge=judgments.SemanticCoverage(jev)` and coverage for LLM/hand-written rules is
+    judged from their *text* (a Jev Noul per convention, cached) instead of trusted
+    from their tags — so a reflector edit with a wrong tag can't claim coverage.
   - AgentEvaluator (agent_eval.py): the live seam — runs `claude -p` with the playbook
     and verifies with tests. Same `evaluate(playbook)` shape."""
 from __future__ import annotations
@@ -33,6 +36,7 @@ class EvalResult:
     accuracy: float      # mean fraction of each task's needed conventions covered
     tokens: int
     score: float         # accuracy - lam * tokens/token_ref
+    extra: dict = field(default_factory=dict)   # evaluator-specific detail (e.g. rule adherence)
 
 
 class Evaluator(Protocol):
@@ -51,18 +55,35 @@ class CoverageEvaluator:
     'how much accuracy you'd trade to drop the whole playbook'."""
 
     def __init__(self, graph, conventions, tasks=None, lam: float = 0.15,
-                 token_ref: Optional[int] = None):
+                 token_ref: Optional[int] = None, judge=None):
         self.lam = lam
+        self.conventions = list(conventions)
+        self.judge = judge                       # judgments.SemanticCoverage or None
         tasks = tasks or tasks_from_snapshot(graph.snapshot())
         self.task_needs = []
         for t in tasks:
-            need = frozenset(c.id for c in conventions if c.covers & t.gold)
+            need = frozenset(c.id for c in self.conventions if c.covers & t.gold)
             if need:
                 self.task_needs.append(need)
         self.token_ref = token_ref or 1
+        self._needed = frozenset().union(*self.task_needs) if self.task_needs else frozenset()
+
+    def covered(self, pb: Playbook) -> set:
+        """Mined rules cover what their tags say. Rules an LLM or a human wrote are
+        judged from their text when a judge is available (tags are a claim, not proof)."""
+        if self.judge is None:
+            return pb.covered()
+        cov: set = set()
+        needed = [c for c in self.conventions if c.id in self._needed]
+        for r in pb.rules:
+            if r.source in ("llm", "hand"):
+                cov |= self.judge(r, needed)
+            else:
+                cov |= set(r.tags)
+        return cov
 
     def evaluate(self, pb: Playbook) -> EvalResult:
-        cov = pb.covered()
+        cov = self.covered(pb)
         if self.task_needs:
             acc = sum(len(need & cov) / len(need) for need in self.task_needs) / len(self.task_needs)
         else:
@@ -73,7 +94,7 @@ class CoverageEvaluator:
     def uncovered_conventions(self, pb: Playbook) -> set:
         """Convention ids some task needs but the playbook doesn't cover — the 'weak
         spots' a reflector is asked to address."""
-        cov = pb.covered()
+        cov = self.covered(pb)
         weak: set = set()
         for need in self.task_needs:
             weak |= (need - cov)
@@ -140,15 +161,23 @@ class OptimizeReport:
 
 
 def optimize(graph, name: str = "Repo", rounds: int = 6, lam: float = 0.15,
-             tasks=None, reflector: Optional[Reflector] = None) -> tuple:
+             tasks=None, reflector: Optional[Reflector] = None, jev=None) -> tuple:
     """Evolve a playbook toward maximal convention coverage per token. Pass a
-    `reflector` to enable Claude Code's GEPA reflection (live). Returns the optimized
-    Playbook and an OptimizeReport with the baselines it beats."""
+    `reflector` to enable Claude Code's GEPA reflection (live). Pass `jev` to (a) prune
+    noise conventions before seeding and (b) judge LLM-authored rules' coverage from
+    their text. Returns the optimized Playbook and an OptimizeReport."""
     convs = mine_conventions(graph)
+    judge = None
+    if jev is not None:
+        from .judgments import NOISE_THRESHOLD, SemanticCoverage, judge_noise
+        noise = judge_noise(convs, jev)
+        convs = [c for c in convs if noise.get(c.id, 0.0) < NOISE_THRESHOLD]
+        judge = SemanticCoverage(jev)
     all_rules = [c.to_rule() for c in convs]
     seed = Playbook(name, BASE_PREAMBLE, all_rules)
     generic = Playbook(name, BASE_PREAMBLE, [])
-    ev = CoverageEvaluator(graph, convs, tasks=tasks, lam=lam, token_ref=max(seed.tokens, 1))
+    ev = CoverageEvaluator(graph, convs, tasks=tasks, lam=lam, token_ref=max(seed.tokens, 1),
+                           judge=judge)
 
     def key(pb: Playbook):
         return frozenset((r.id, r.text) for r in pb.rules)

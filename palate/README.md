@@ -78,6 +78,26 @@ pb, report = optimize(g, reflector=ClaudeReflector(conventions=convs))
 print(pb.render(), report.reflected, "LLM edits tried")
 ```
 
+## Jev (System One) seam
+
+`--jev` on `mine`, `author --deep` and `optimize` (needs `TYPESAFE_API_KEY`; see
+[`../jev/README.md`](../jev/README.md)). Questions and thresholds:
+[`palate/judgments.py`](palate/judgments.py).
+
+- **Noise gate before Claude** — `ClaudeSummariser` used to spend a Claude call per
+  convention and ask it to reply `SKIP` for noise. Now one Jev request asks *is this an
+  accidental artefact?* per convention; only keepers get a Claude call (`mine --llm --jev`),
+  and `mine --jev` prunes even without Claude.
+- **Semantic coverage** — `CoverageEvaluator(judge=SemanticCoverage(jev))` judges
+  LLM/hand-written rules from their *text* (does following this rule satisfy convention
+  C?), cached per (text, convention), so a reflector edit with a wrong tag can't claim
+  coverage. Mined rules still trust their tags.
+- **Rule adherence in the live A/B** — `AgentEvaluator(jev=…)` routes the model tier per
+  task and, after each run, judges the diff against every rule (followed / violated /
+  n.a.); `EvalResult.extra["dead_rules"]` lists rules that never changed behaviour.
+- **Deep-section gating** — `author --deep --jev --max-sections 4`: Jev scores which
+  sections a code-grounded rewrite would improve most; only those go to Claude Code.
+
 ## Result (real `Swiggy/grill` via a Cartograph graph, 643 nodes)
 
 The miner's quality guards (filter generated `*.pb.go`, drop boilerplate interfaces,

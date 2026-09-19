@@ -8,7 +8,10 @@ The classification is the point — a `np.float` usage is:
   - `deprecated`         if used but the version is pinned safely below removal.
 
 Regex-based (stdlib). Low-confidence patterns (e.g. `.append(`) are flagged; pairing
-with Cartograph's graph (which knows the receiver type) would make them precise."""
+with Cartograph's graph (which knows the receiver type) would make them precise. With
+a Jev client (`jev=`), each low-confidence hit is judged from the line and its context
+(judgments.confirm_findings): confirmed ones are promoted to medium confidence with
+their real severity, clear non-matches are dropped, the rest stay low."""
 from __future__ import annotations
 
 import os
@@ -37,6 +40,9 @@ class Finding:
     fix_hint: str
     confidence: str
     url: str = ""
+    context: str = ""          # ±2 surrounding lines (what a receiver-type judgment needs)
+    raw_severity: str = ""     # severity before the low-confidence downgrade
+    jev_p: float = -1.0        # P(real usage) when Jev confirmed/rejected it; -1 = not judged
 
 
 def _lang_of(path: str) -> Optional[str]:
@@ -69,7 +75,7 @@ def _classify(rule, dep: Optional[Dependency]) -> tuple:
 
 
 def scan(repo_dir: str, kb: Optional[KnowledgeBase] = None,
-         deps: Optional[list] = None) -> list:
+         deps: Optional[list] = None, jev=None) -> list:
     kb = kb or KnowledgeBase.load()
     deps = parse_manifests(repo_dir) if deps is None else deps
 
@@ -103,11 +109,40 @@ def scan(repo_dir: str, kb: Optional[KnowledgeBase] = None,
                     if rule.regex.search(line):
                         dep = dep_for(rule)
                         status, severity, why = _classify(rule, dep)
+                        raw = severity
                         if rule.confidence == "low" and severity == "high":
                             severity = "medium"      # don't over-alarm on fuzzy patterns
+                        ctx = "".join(lines[max(0, i - 3):i + 2]).rstrip()[:600]
                         findings.append(Finding(
                             rule.id, rule.package, rule.symbol, rel, i, line.rstrip()[:160],
-                            status, severity, why, rule.fix_hint, rule.confidence, rule.url))
+                            status, severity, why, rule.fix_hint, rule.confidence, rule.url,
+                            context=ctx, raw_severity=raw))
+    if jev is not None:
+        findings = confirm_low_confidence(findings, jev)
     order = {"high": 0, "medium": 1, "low": 2}
     findings.sort(key=lambda f: (order.get(f.severity, 3), f.file, f.line))
     return findings
+
+
+def confirm_low_confidence(findings: list, jev) -> list:
+    """Judge every low-confidence finding with Jev. Promote (confidence -> medium,
+    severity restored) at/above CONFIRM_THRESHOLD, drop below REJECT_THRESHOLD, keep
+    the rest as low-confidence for a human."""
+    from .judgments import CONFIRM_THRESHOLD, REJECT_THRESHOLD, confirm_findings
+    low = [f for f in findings if f.confidence == "low"]
+    if not low:
+        return findings
+    probs = confirm_findings(low, jev)
+    keep, dropped = [], set()
+    for idx, f in enumerate(low):
+        p = probs.get(idx)
+        if p is None:
+            continue
+        f.jev_p = round(p, 3)
+        if p >= CONFIRM_THRESHOLD:
+            f.confidence = "medium"
+            f.severity = f.raw_severity or f.severity
+            f.why += f" (receiver confirmed by Jev, p={p:.2f})"
+        elif p < REJECT_THRESHOLD:
+            dropped.add(id(f))
+    return [f for f in findings if id(f) not in dropped]

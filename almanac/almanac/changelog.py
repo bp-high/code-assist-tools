@@ -3,7 +3,11 @@
 `fetch` pulls a CHANGELOG/release-notes file (network, opt-in). `extract_candidates`
 scans it deterministically for deprecation/removal language and pulls the affected
 symbols out. `ingest` writes new rules into the DB; with `llm=True` it asks Claude Code
-to structure the messy changelog lines into clean rules (pattern + replacement)."""
+to structure the messy changelog lines into clean rules (pattern + replacement).
+
+With a Jev client the two stages split by what each model is good at: Jev *classifies*
+every regex hit (API change? removal / deprecation / rename?) and drops the noise;
+Claude only *writes* patterns and replacements for the survivors."""
 from __future__ import annotations
 
 import json
@@ -23,9 +27,9 @@ def fetch(url: str, timeout: int = 20) -> str:
     return urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", "ignore")
 
 
-def extract_candidates(text: str, package: str) -> list:
+def extract_candidates(text: str, package: str, jev=None) -> list:
     """Heuristic, deterministic: one candidate per changelog line that mentions a
-    deprecation/removal and a symbol. Rough — refine with `llm=True` or by hand."""
+    deprecation/removal and a symbol. Rough — refine with `llm=True`, `jev`, or by hand."""
     candidates: list = []
     current_version = None
     for line in text.splitlines():
@@ -51,6 +55,9 @@ def extract_candidates(text: str, package: str) -> list:
             "confidence": "low",
             "_raw": line.strip(),
         })
+    if jev is not None and candidates:
+        from .judgments import classify_changelog
+        candidates = classify_changelog(candidates, jev)
     return candidates
 
 
@@ -79,11 +86,11 @@ def structure_with_claude(candidates: list, package: str, model: Optional[str] =
 
 
 def ingest(package: str, source: str, db_path: str, llm: bool = False,
-           model: Optional[str] = None) -> int:
+           model: Optional[str] = None, jev=None) -> int:
     """Extract rules from a changelog (URL or local file) and append to the DB.
     Returns the number of rules added."""
     text = fetch(source) if source.startswith("http") else open(source, errors="ignore").read()
-    candidates = extract_candidates(text, package)
+    candidates = extract_candidates(text, package, jev=jev)
     if llm:
         candidates = structure_with_claude(candidates, package, model=model)
     with open(db_path) as fh:
@@ -91,7 +98,7 @@ def ingest(package: str, source: str, db_path: str, llm: bool = False,
     existing = {r["id"] for r in db["rules"]}
     added = 0
     for i, c in enumerate(candidates):
-        c.pop("_raw", None)
+        c.pop("_raw", None); c.pop("jev_confidence", None)
         c.setdefault("id", f"{package}.{re.sub(r'[^a-z0-9]+', '-', c['symbol'].lower())}-{i}")
         c.setdefault("aliases", [package])
         c.setdefault("languages", ["py"])

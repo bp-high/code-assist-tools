@@ -24,3 +24,6 @@ rerank_weights.json
 
 # os
 .DS_Store
+
+# local secrets (copy .env.example -> .env)
+.env

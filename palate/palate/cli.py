@@ -5,8 +5,10 @@
 
 `--graph` is any code-graph snapshot JSON (a Cartograph graph.json, or your own).
 `--llm` / `--reflect` turn on the Claude Code seam (rule rewriting / GEPA reflection);
-they spend Agent-SDK credits, so they are opt-in. The live agent A/B
-(`palate.agent_eval.ab_test`) is kept out of the CLI so it is never run by accident."""
+they spend Agent-SDK credits, so they are opt-in. `--jev` turns on the System One seam
+(noise pruning, semantic coverage, deep-section gating; needs TYPESAFE_API_KEY). The
+live agent A/B (`palate.agent_eval.ab_test`) is kept out of the CLI so it is never run
+by accident."""
 from __future__ import annotations
 
 import argparse
@@ -18,14 +20,33 @@ from .graph import load_graph
 from .optimize import optimize
 
 
+def _jev(args):
+    if not getattr(args, "jev", False):
+        return None
+    from .judgments import load_jev
+    j = load_jev()
+    if j is None:
+        print("--jev: TYPESAFE_API_KEY not set (or jev package missing); running without it.",
+              file=sys.stderr)
+    return j
+
+
 def cmd_mine(args: argparse.Namespace) -> int:
     graph = load_graph(args.graph)
+    jev = _jev(args)
     convs = mine_conventions(graph, min_support=args.min_support)
     pb = build_seed_playbook(graph, name=args.name, min_support=args.min_support)
     if args.llm:
         from .reflect import ClaudeSummariser
         print("calling Claude Code to refine rule wording (spends credits)…", file=sys.stderr)
-        pb = ClaudeSummariser(model=args.model).refine_playbook(pb, convs)
+        summ = ClaudeSummariser(model=args.model, jev=jev)
+        pb = summ.refine_playbook(pb, convs)
+        if summ.dropped:
+            print(f"  jev pruned {len(summ.dropped)} noise convention(s) before Claude: {summ.dropped}", file=sys.stderr)
+    elif jev is not None:
+        from .judgments import prune_noise
+        pb, dropped = prune_noise(pb, convs, jev)
+        print(f"  jev pruned {len(dropped)} noise convention(s): {dropped}", file=sys.stderr)
     with open(args.out, "w") as fh:
         fh.write(pb.render())
     by_kind: dict = {}
@@ -47,7 +68,8 @@ def cmd_author(args: argparse.Namespace) -> int:
             return 2
         print("authoring a deep CLAUDE.md via Claude Code (spends credits)…", file=sys.stderr)
         only = args.sections.split(",") if args.sections else None
-        doc = author_deep(graph, repo_dir=args.repo, name=args.name, model=args.model, sections=only)
+        doc = author_deep(graph, repo_dir=args.repo, name=args.name, model=args.model, sections=only,
+                          jev=_jev(args), max_sections=args.max_sections)
     else:
         from .document import build_document
         doc = build_document(graph, name=args.name)
@@ -66,7 +88,7 @@ def cmd_optimize(args: argparse.Namespace) -> int:
         print("GEPA reflection via Claude Code enabled (spends credits)…", file=sys.stderr)
         reflector = ClaudeReflector(conventions=mine_conventions(graph), model=args.model)
     pb, rep = optimize(graph, name=args.name, rounds=args.rounds, lam=args.lam,
-                       reflector=reflector)
+                       reflector=reflector, jev=_jev(args))
     with open(args.out, "w") as fh:
         fh.write(pb.render())
     print(f"optimized playbook -> {args.out}  ({len(pb.rules)} rules, {pb.tokens} tokens)\n")
@@ -100,6 +122,7 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--min-support", type=int, default=2)
     m.add_argument("--llm", action="store_true", help="refine rule wording via Claude Code (credits)")
     m.add_argument("--model", default=None)
+    m.add_argument("--jev", action="store_true", help="prune noise conventions with Jev (needs TYPESAFE_API_KEY)")
     m.set_defaults(func=cmd_mine)
 
     a = sub.add_parser("author", help="author a deeper, sectioned CLAUDE.md (project map, extension points, components)")
@@ -110,6 +133,8 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--repo", default=None, help="checkout dir (required with --deep)")
     a.add_argument("--sections", default=None, help="comma-separated section titles to deepen (default: all)")
     a.add_argument("--model", default=None)
+    a.add_argument("--jev", action="store_true", help="with --deep: let Jev pick the sections worth a Claude pass")
+    a.add_argument("--max-sections", type=int, default=4, help="with --deep --jev: how many sections to deepen")
     a.set_defaults(func=cmd_author)
 
     o = sub.add_parser("optimize", help="optimize the playbook for coverage-per-token")
@@ -121,6 +146,7 @@ def build_parser() -> argparse.ArgumentParser:
     o.add_argument("--reflect", action="store_true", help="GEPA reflection via Claude Code (credits)")
     o.add_argument("--model", default=None)
     o.add_argument("--save-report", default=None)
+    o.add_argument("--jev", action="store_true", help="prune noise + judge LLM rules' coverage semantically with Jev")
     o.set_defaults(func=cmd_optimize)
     return p
 

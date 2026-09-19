@@ -1,0 +1,20 @@
+[project]
+name = "jev"
+version = "0.1.0"
+description = "Shared Jev (TypeSafe System One) seam for code-assist-tools: typed, calibrated decisions for Cartograph, Palate, Almanac and Crucible"
+requires-python = ">=3.10"
+# Pure-stdlib HTTP client for POST /v1/systemone. `typesafe-sdk` is not required.
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+jev = "jev.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["jev"]

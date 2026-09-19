@@ -163,12 +163,14 @@ ABLATION_CONFIGS: list[tuple[str, RetrievalConfig]] = [
 
 def evaluate(retriever: HybridRetriever, tasks: list[RetrievalTask],
              config: RetrievalConfig, k: int = 5,
-             weights: RerankWeights | None = None) -> dict:
+             weights: RerankWeights | None = None, judge=None) -> dict:
     agg = {"recall": 0.0, "precision": 0.0, "ndcg": 0.0, "mrr": 0.0,
            "intrusion": 0.0, "usd": 0.0}
+    usage0 = _judge_usage(judge)
     for t in tasks:
         ranked = [h.node_id for h in retriever.search(
-            t.query, seeds=t.seeds or None, limit=max(k, 10), config=config, weights=weights)]
+            t.query, seeds=t.seeds or None, limit=max(k, 10), config=config, weights=weights,
+            judge=judge)]
         agg["recall"] += recall_at_k(ranked, t.gold, k)
         agg["precision"] += precision_at_k(ranked, t.gold, k)
         agg["ndcg"] += ndcg_at_k(ranked, t.gold, k)
@@ -176,20 +178,39 @@ def evaluate(retriever: HybridRetriever, tasks: list[RetrievalTask],
         agg["intrusion"] += hard_negative_intrusion(ranked, t.gold, k)
         agg["usd"] += estimate_cost_usd(t.query, config)
     n = len(tasks) or 1
+    agg["usd"] += _judge_usage(judge) - usage0        # real Jev spend, from its ledger
     out = {m: round(v / n, 4) for m, v in agg.items() if m != "usd"}
     out["usd_per_1k"] = round(agg["usd"] / n * 1000, 4)   # cost per 1k queries
     return out
 
 
+def _judge_usage(judge) -> float:
+    """Dollars the judge's Jev client has spent so far (0 when there is no ledger)."""
+    j = getattr(judge, "jev", None)
+    u = getattr(j, "usage", None)
+    return float(getattr(u, "cost_usd", 0.0) or 0.0)
+
+
 def run_ablation(store: GraphStore, tasks: list[RetrievalTask] | None = None,
-                 k: int = 5, weights: RerankWeights | None = None) -> list[dict]:
+                 k: int = 5, weights: RerankWeights | None = None, judge=None) -> list[dict]:
+    """Each row adds one layer. With a `judge` (judgments.RelevanceJudge) a final
+    `+jev` row shows what the System One relevance feature adds on top."""
     retriever = HybridRetriever(store, weights=weights)
     tasks = tasks or generate_retrieval_benchmark(store)
     rows = []
     for label, cfg in ABLATION_CONFIGS:
         m = evaluate(retriever, tasks, cfg, k=k, weights=weights)
         rows.append({"config": label, "n": len(tasks), **m})
+    if judge is not None:
+        w = RerankWeights(**(weights or RerankWeights()).as_dict())
+        if not w.judge:
+            w.judge = JUDGE_WEIGHT_DEFAULT
+        m = evaluate(retriever, tasks, RetrievalConfig(), k=k, weights=w, judge=judge)
+        rows.append({"config": "+jev", "n": len(tasks), **m})
     return rows
+
+
+JUDGE_WEIGHT_DEFAULT = 1.5   # starting weight for the judge feature; train_reranker tunes it
 
 
 def print_ablation(rows: list[dict], k: int = 5) -> None:
@@ -205,22 +226,25 @@ def print_ablation(rows: list[dict], k: int = 5) -> None:
 # --- reranker self-training (labels from the graph) ------------------------
 
 def train_reranker(store: GraphStore, tasks: list[RetrievalTask] | None = None,
-                   k: int = 5, passes: int = 2) -> tuple[RerankWeights, dict]:
+                   k: int = 5, passes: int = 2, judge=None) -> tuple[RerankWeights, dict]:
     """Coordinate-ascent fit of RerankWeights to maximize mean nDCG@k on a train
     split, evaluated on a held-out test split. No labels needed: the benchmark's
-    gold comes from the graph. Deterministic (no randomness)."""
+    gold comes from the graph. Deterministic (no randomness). With a `judge`, the
+    System One relevance feature is learned like any other (its probabilities are
+    cached per query so training does not re-spend)."""
     retriever = HybridRetriever(store)
     tasks = tasks or generate_retrieval_benchmark(store)
     train = [t for i, t in enumerate(tasks) if i % 2 == 0]
     test = [t for i, t in enumerate(tasks) if i % 2 == 1]
     cfg = RetrievalConfig(rerank=True, trace=True)
+    judge = _CachedJudge(judge) if judge is not None else None
 
     weights = RerankWeights()
-    fields = list(weights.as_dict().keys())
+    fields = [f for f in weights.as_dict() if f != "judge" or judge is not None]
     multipliers = [0.0, 0.5, 1.5, 2.5]
 
     def score(w: RerankWeights, split) -> float:
-        return evaluate(retriever, split, cfg, k=k, weights=w)["ndcg"]
+        return evaluate(retriever, split, cfg, k=k, weights=w, judge=judge)["ndcg"]
 
     best = score(weights, train)
     for _ in range(passes):
@@ -240,6 +264,22 @@ def train_reranker(store: GraphStore, tasks: list[RetrievalTask] | None = None,
         "weights": weights.as_dict(),
     }
     return weights, report
+
+
+class _CachedJudge:
+    """Memoise judge calls per (query, candidate set) so coordinate ascent re-scores
+    for free. Exposes `.jev` so cost accounting still sees the real ledger."""
+
+    def __init__(self, judge):
+        self.judge, self.cache = judge, {}
+        self.jev = getattr(judge, "jev", None)
+
+    def __call__(self, query, candidates):
+        cands = list(candidates)
+        key = (query, tuple(nid for nid, _ in cands))
+        if key not in self.cache:
+            self.cache[key] = self.judge(query, cands) or {}
+        return self.cache[key]
 
 
 # --- faithfulness ----------------------------------------------------------
